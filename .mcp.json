@@ -23,6 +23,10 @@
         "scripts/mcp-macos.sh"
       ],
       "env": {}
+    },
+    "kay-os": {
+      "type": "http",
+      "url": "https://mcp.kay-os.lol/mcp"
     }
   }
 }

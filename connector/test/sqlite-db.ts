@@ -1,12 +1,14 @@
 // A Db on node:sqlite with a migrations directory applied, so the connector can be tested without D1.
 // Copied from sync-worker/test/sqlite-db.ts; the index is built from sync-worker/migrations, the
-// one source of its schema, and the call log from this folder's migrations.
+// one source of its schema, the call log from this folder's migrations, and the agent memory
+// from migrations-memory.
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Db, DbResult, DbStatement } from "../src/db.ts";
 
 export const INDEX_MIGRATIONS = new URL("../../sync-worker/migrations/", import.meta.url);
 export const LOG_MIGRATIONS = new URL("../migrations/", import.meta.url);
+export const MEM_MIGRATIONS = new URL("../migrations-memory/", import.meta.url);
 
 // D1 binds booleans as 0/1 and ArrayBuffers as blobs; node:sqlite takes neither as is.
 function toSqlite(value: unknown): SQLInputValue {

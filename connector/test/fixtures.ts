@@ -10,7 +10,8 @@ import type { Db } from "../src/db.ts";
 import { type GoogleConfig, type HttpFetch, TOKEN_URL } from "../src/google.ts";
 import { bodyText, bytesOf, parse, sha256Hex } from "../src/mime.ts";
 import type { ReadBucket } from "../src/store.ts";
-import { LOG_MIGRATIONS, sqliteDb } from "./sqlite-db.ts";
+import { LOG_MIGRATIONS, MEM_MIGRATIONS, sqliteDb } from "./sqlite-db.ts";
+import type { ArchiveBucket } from "../src/memory-archive.ts";
 
 export const ISSUER = "https://id.didi.sh";
 export const RESOURCE = "https://mcp.kay-os.lol";
@@ -45,6 +46,26 @@ export function memoryBucket() {
     },
   };
   return { bucket, objects };
+}
+
+/** A fake R2 bucket for the memory log's copy: head and put, and a switch to make the next puts fail. */
+export function archiveBucket() {
+  const objects = new Map<string, string>();
+  let failing = 0;
+  const bucket: ArchiveBucket = {
+    async head(key) {
+      return objects.has(key) ? { size: objects.get(key)!.length } : null;
+    },
+    async put(key, value) {
+      if (failing > 0) {
+        failing -= 1;
+        throw new Error("R2 is unavailable");
+      }
+      objects.set(key, value);
+      return { size: value.length };
+    },
+  };
+  return { bucket, objects, failNext: (n = 1) => (failing = n) };
 }
 
 export interface Indexed {
@@ -133,16 +154,22 @@ export function jwksFetcher(keys: () => Jwk[]) {
 
 export async function connector(options: {
   allowedSub?: string | null; fileLinkKey?: string | null; now?: number; myAddresses?: string[]; google?: GoogleConfig;
+  /** Bind an agent memory database (MEM), as a deployed connector with kay-os-agent-memory would. */
+  mem?: boolean;
+  /** Also bind the memory log's R2 copy (MEM_ARCHIVE), a fake bucket in memory. */
+  archive?: boolean;
 } = {}) {
   const index = sqliteDb();
   const log = sqliteDb(LOG_MIGRATIONS);
+  const mem = options.mem ? sqliteDb(MEM_MIGRATIONS) : undefined;
   const { bucket, objects } = memoryBucket();
   const key = await newKey();
   const { fetcher } = jwksFetcher(() => [key.jwk]);
   let now = options.now ?? NOW;
   const pending: Promise<unknown>[] = [];
+  const archive = options.archive ? archiveBucket() : undefined;
   const deps: Deps = {
-    index, mail: bucket, log,
+    index, mail: bucket, log, mem, memArchive: archive?.bucket,
     auth: { issuer: ISSUER, resource: RESOURCE, allowedSub: options.allowedSub === null ? undefined : (options.allowedSub ?? MICHAEL), now: () => now },
     jwks: new JwksCache(`${ISSUER}/.well-known/jwks.json`, fetcher, () => now),
     fileLinkKey: options.fileLinkKey === null ? undefined : (options.fileLinkKey ?? "test-file-link-key"),
@@ -176,7 +203,7 @@ export async function connector(options: {
   };
   const logRows = async () => (await log.prepare("SELECT tool, args, ok, error, sub FROM calls ORDER BY id").all()).results;
   return {
-    deps, index, log, bucket, objects, key, token, send, rpc, call, logRows,
+    deps, index, log, mem, archive, bucket, objects, key, token, send, rpc, call, logRows,
     setNow: (ms: number) => (now = ms),
     add: (raw: Uint8Array, opts?: Parameters<typeof addMessage>[3]) => addMessage(index, bucket, raw, opts),
     addEvent: (event: CalendarEvent) => addEvent(index, event),

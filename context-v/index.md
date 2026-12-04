@@ -11,3 +11,4 @@ okf_version: "0.2"
 * [Mirrors](mirrors/) - How things are set up right now
 * [Issues](issues/) - Problems hit, and how they were found and fixed
 * [Reminders](reminders/) - Short corrections, so a mistake is made once
+* [Handoffs](handoffs/) - Where each coding session stopped, for the next one

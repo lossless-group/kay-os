@@ -1,5 +1,6 @@
 // Minimal types for the parts of the Workers runtime this worker uses.
-// D1 is copied from sync-worker/src/cloudflare-workers.d.ts; R2 is only the read side.
+// D1 is copied from sync-worker/src/cloudflare-workers.d.ts. R2 is the read side for mail, and an
+// add-only side for the memory log's copy.
 
 interface D1Result<T = Record<string, unknown>> {
   results: T[];
@@ -27,6 +28,13 @@ interface R2ObjectBody {
 interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
   head(key: string): Promise<{ size: number } | null>;
+}
+
+// The memory log's R2 copy (MEM_ARCHIVE) adds objects; it never reads, lists, or deletes them.
+// Its own type, so the mail bucket's R2Bucket above stays read-only.
+interface R2AddOnlyBucket {
+  head(key: string): Promise<{ size: number } | null>;
+  put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }): Promise<{ size: number } | null>;
 }
 
 interface ExecutionContext {

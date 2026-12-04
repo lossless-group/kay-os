@@ -13,13 +13,16 @@
   "d1_databases": [
     // The index the sync Worker writes. Its migrations live in sync-worker/migrations; none here.
     { "binding": "INDEX", "database_name": "kay-os-mail-index", "database_id": "e23c087c-9638-432e-9f3a-1980a6412fcd" },
-    // The call log, the one database this Worker writes (migrations/0001_log.sql).
+    // The call log, written by every call (migrations/0001_log.sql).
     {
       "binding": "LOG",
       "database_name": "kay-os-connector-log",
       "database_id": "fa079e20-9273-46bb-81b8-aa390c29bd21",
       "migrations_dir": "migrations"
     }
+    // Agent memory (MEM, kay-os-agent-memory) is added here by `node scripts/memory-setup.ts`, which
+    // creates the database, writes its id, applies migrations-memory/, and deploys. Until then the
+    // memory tools aren't listed. Only src/memory-store.ts writes it.
   ],
   "vars": {
     "ISSUER": "https://id.didi.sh",

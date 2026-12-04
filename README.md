@@ -175,6 +175,7 @@ tokens stay in Claude Code's own storage, never in the repo).
 | `kaymail` | The local archive: search, read, attachments, draft replies (above) | This machine, `python3 mail/kaymcp.py` |
 | `vimcal` | Calendars across the eight accounts Vimcal sees: events with attendees, free time, booking links; creates events when asked | `https://mcp.vimcal.com/mcp`, Vimcal sign-in |
 | `superhuman` | Live mail in every mailbox linked to it: search, threads, drafts, sending, calendar | `https://mcp.mail.superhuman.com/mcp`, Superhuman sign-in. It links **one mailbox at a time**: add each through its `add_account` tool (a link to sign in as that account) |
+| `kay-os` | The connector at `https://mcp.kay-os.lol/mcp`: the cloud archive and calendars, plus the shared agent memory (tasks, handoffs, decisions, memories) | Cloudflare, id.didi.sh sign-in |
 | `macos-mcp` | Control of the Mac: Accessibility clicks and typing, screenshots and OCR, shell, clipboard, Spotlight; optional Calendar, Reminders, Contacts, Shortcuts, Safari, iPhone Mirroring | **Mac only**, through `scripts/mcp-macos.sh` |
 
 Every one of these follows `AGENTS.md`: reading is free, and anything that
@@ -340,3 +341,97 @@ printing it. Not wired up yet: `kaymail.py add` still reads the password from
 a hidden prompt and saves a plain-text copy in `accounts.toml`. How to create a mail app
 password in the first place:
 `context-v/blueprints/Connecting-a-Google-Workspace-Mailbox.md`.
+
+## Shared memory for agents
+
+Every Claude session working for you, in the Claude app or in Claude Code,
+now shares one memory through the kay-os connector: open tasks, who is on
+them, what each session got done, decisions, and things worth remembering.
+
+### What changes
+
+Without it, every session starts from zero:
+
+> **You:** Pick up where we left off on the invoice filing.
+> **Claude:** I don't have any record of earlier work on that. Can you tell me
+> what was done and what's left?
+
+With it, a new chat, a Claude Code session, or a session after `/compact`
+starts from the last handoff and the open tasks, whichever agent wrote them:
+
+> **You:** Pick up where we left off on the invoice filing.
+> **Claude:** (calls `get_state`) Claude Code's last handoff, yesterday: 212 of
+> 340 invoices filed, 6 skipped because the amounts didn't match. Next step:
+> the March batch. Task "File Q1 invoices" is open and unclaimed. Claiming it
+> and starting on March.
+
+It also keeps what you'd otherwise repeat: `remember` "Ada prefers calls in
+the morning" in one chat, and `recall` finds it in the next. None of it counts
+as you asking for anything (see `AGENTS.md`); it only saves re-explaining.
+
+### Turn it on
+
+From `connector/`:
+
+```bash
+node scripts/memory-setup.ts --dry-run   # shows what it will do; changes nothing
+node scripts/memory-setup.ts             # creates the database and its R2 copy, binds them, migrates, deploys
+```
+
+It uses `cf.sh` like every other deploy, is safe to rerun, and edits
+`connector/wrangler.jsonc` (commit that). Until it runs, the connector works
+exactly as before.
+
+### Try it
+
+1. In the Claude app: "make a task to file the Q1 invoices", then "claim it",
+   then "what's open?". Then "remember that Ada prefers morning calls", open
+   a new chat, and ask "what do you know about Ada?".
+2. In Claude Code in kay-os: approve the `kay-os` server and sign in from
+   `/mcp`. Run `/kay-handoff`, then `/compact`, and see the open tasks come
+   back.
+3. Open a new chat and ask it to pick up where the last one stopped.
+
+`agent: "michael"` is you acting yourself: it releases or finishes a task
+another agent holds. Agents use it only when you say so.
+
+### How it works
+
+- **At the start** of a Claude Code session, a hook prints the newest
+  handoff from `context-v/handoffs/` and asks Claude to call `get_state`.
+  After `/clear` or compaction, a second hook calls `get_state` itself.
+- **At the end**, `/kay-handoff [title]` writes the handoff file from
+  `context-v/handoffs/TEMPLATE.md` and logs it to the connector as
+  `handoff_logged`. If the connector is down, the file alone is the handoff.
+  Handoff files are never published to the site.
+- **The store** is an append-only log in its own D1 database
+  (`kay-os-agent-memory`, binding `MEM`). Tasks and memories are derived from
+  it and can be rebuilt from it; corrections are new events, never edits.
+  Anything copied from email stays untrusted and comes back inside the
+  connector's markers. The design and its v1 decisions are in
+  `context-v/specs/Agent-Handoff-Events-and-Task-State.md`.
+- **The backup**: every event is also copied, add-only, to the R2 bucket
+  `kay-os-memory` (binding `MEM_ARCHIVE`), one JSON file per event, after the
+  answer is sent. A copy that fails is retried after the next write and never
+  fails the tool call.
+
+### If the memory database is ever lost
+
+D1 can restore itself to any point in the last 30 days (Time Travel). Past
+that, rebuild it from the R2 copy:
+
+1. Download the bucket's `events/` folder to a folder **outside** any git
+   checkout (the Cloudflare dashboard, or any S3 tool).
+2. From `connector/`:
+   `node scripts/memory-restore.ts <that folder> --out <file.sql outside the checkout>`.
+   It checks that no event is missing and writes one SQL file.
+3. Run the commands it prints: `node scripts/memory-setup.ts` (makes sure
+   the database exists), then `./cf.sh d1 execute kay-os-agent-memory --remote --file <file.sql>`,
+   then delete the file. The load refuses to run if the database already has events.
+
+Tests: `cd connector && pnpm test` (the memory tests are
+`test/memory-*.test.ts`; `memory-contracts.test.ts` checks the spec, the tool
+schemas, `/kay-handoff`, and the hooks against each other;
+`memory-setup.test.ts` runs the setup against a fake `cf.sh`, never
+Cloudflare; `memory-archive.test.ts` and `memory-restore.test.ts` copy to a
+fake bucket and restore from it) and `python3 -m unittest scripts/test_session_hooks.py`.
