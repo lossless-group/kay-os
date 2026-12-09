@@ -9,8 +9,8 @@ authors:
   - Michael Staton
 augmented_with:
   - Claude Code on Claude Opus 5.5
-at_semantic_version: 0.0.2.0
-status: Draft
+at_semantic_version: 0.0.3.0
+status: Implementing
 publish: false
 site_uuid: 9896b24b-317b-4e42-98c8-4a4291bbec1d
 hex_code: ufr52k
@@ -497,6 +497,40 @@ staging a few minutes. Done by morning, and resumable if it isn't.
 
 **In the morning:** the run report (counts only), the page, the portfolio
 candidates file, and the staged files with counts per action.
+
+## Test run (2026-12-09, 200 people)
+
+`rebuild.py --limit 200 --credits 4000` ran end to end in about two minutes.
+All local stages run on the whole archive; only the lookups were limited to the
+200-person sample. What it showed, and what changed because of it:
+
+- **Header scan:** about 6,000 `.eml` header blocks a second, so the full scan
+  takes under a minute, not an hour. It moved ~90 addresses from human to
+  automated or role.
+- **People:** 12,711 from 439,244 deduplicated messages: 8,517 human strong,
+  852 human likely, 1,959 unsure, 207 role, 1,176 automated; 2,711 gone quiet.
+  5,966 humans have strength ≥ 6. A random spot check of the weakest "strong"
+  humans showed real people; 1,675 of them are single exchanges, which a
+  strength filter drops.
+- **Portfolio:** 90 strong and 155 possible companies, 11 more named only in
+  subject lines of updates sent through platforms, 387 founders. 12 are
+  VC/fund-type in Twenty, so probably LP reports. Update mail from automated
+  addresses (account alerts, product "monthly updates") is now ignored.
+- **context.dev:** 70 of 177 lookups matched (64 accepted, 7 to review), for
+  1,400 credits. `not_found` costs nothing, confirmed. A second try by name and
+  company after an email miss found 1 of 96, so the limit is context.dev's
+  coverage, about 40% of the people looked up. The full run should spend
+  roughly 70,000 credits, not all of them.
+- **Twenty:** only 463 of its 1,882 people have an email, so email matching
+  alone left 371 possible duplicates. Matching now also accepts a name that is
+  unique in Twenty on a record with no email, when the record has no company or
+  a company in the person's history: 277 possible duplicates remain.
+- **The page:** the browser may not allow saved state for a page opened from a
+  file; it then keeps choices in memory and says to export before closing.
+- **Classification order** is now: Michael's decision, automated, role local
+  part, human strong (direct mail answered in thread), mailing-list headers,
+  human likely, unsure. Direct replies outrank list headers, because people
+  who send through sales tools still carry them.
 
 ## Build order
 

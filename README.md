@@ -222,6 +222,28 @@ off by default; its `enable_toolset` tool turns one on. Every action is logged
 to `~/.macos-mcp/audit.jsonl`. To remove it: `rm /usr/local/bin/macos-mcp`
 and `rm -r ~/.macos-mcp`.
 
+### Contacts (email to contacts pipeline)
+
+`contacts/rebuild.py` turns the archive into a ranked contact list: who you
+really corresponded with, people separated from automated senders, portfolio
+companies found from investor updates and deal documents, everyone enriched
+through context.dev, and the lot staged for Lossless Twenty. It reads headers
+only (and subjects, locally, for the portfolio keywords). It never writes to
+Twenty or a mailbox. The spec is `context-v/specs/Email-to-Contacts-Pipeline.md`.
+
+```bash
+python3 contacts/rebuild.py --limit 200 --credits 4000   # test: 200 lookups
+python3 contacts/rebuild.py --credits all                # full run, spends the balance
+python3 contacts/rebuild.py --stage page                 # one stage again
+```
+
+Everything lands in `~/.local/share/kay-os/contacts/`: `contacts.sqlite`,
+`staging/*.csv` with a README of counts, and `page/index.html`, the review page
+(open it in a browser). Choices on the page are saved with **Export decisions**
+to Downloads, and the next run reads them. Secrets come from Doppler
+(`kay-os` for context.dev, `lossless-twenty` for Twenty, read-only calls), and
+run reports in `runs/` hold counts only.
+
 ### Cloudflare R2 and other machines
 
 `mail/r2.sh` copies the archive to a private R2 bucket and pulls it down
