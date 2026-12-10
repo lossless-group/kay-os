@@ -114,9 +114,17 @@ def stage(db):
                 by_name_dom[(nm, comp_domain[p["companyId"]])] = p
     t_aff = {(a.get("personId"), a.get("organizationId")) for a, _ in snap("affiliations")}
 
-    tiers = {r[0]: json.loads(r[1]) for r in db.execute("SELECT subject, value FROM decisions WHERE kind='tier'")}
-    verdicts = {r[0]: json.loads(r[1]) for r in db.execute("SELECT subject, value FROM decisions WHERE kind='enrichment'")}
-    hidden = {r[0] for r in db.execute("SELECT subject FROM decisions WHERE kind='hide' AND value='true'")}
+    # person-level choices are saved against one address; resolve them to whoever owns that address now
+    owner = dict(db.execute("SELECT address, person_id FROM person_addresses").fetchall())
+
+    def by_person(kind):
+        out = {}
+        for subj, val, at in db.execute("SELECT subject, value, decided_at FROM decisions WHERE kind=? ORDER BY decided_at", (kind,)):
+            if subj in owner:
+                out[owner[subj]] = json.loads(val)
+        return out
+
+    tiers, verdicts, hidden = by_person("tier"), by_person("enrichment"), {k for k, v in by_person("hide").items() if v is True}
     for t in ("stage_twenty_people", "stage_twenty_companies", "stage_twenty_affiliations", "stage_twenty_investments"):
         db.execute(f"DROP TABLE IF EXISTS {t}")
     db.executescript("""
@@ -148,11 +156,11 @@ def stage(db):
     staged_domains = {}
     for p in people:
         pid = p["person_id"]
-        if p["primary_address"] in hidden:
+        if pid in hidden:
             continue
         addrs = [r[0] for r in db.execute("SELECT address FROM person_addresses WHERE person_id=?", (pid,))]
         work = [a for a in addrs if not is_free(domain_of(a))]
-        enr, meta = best_enrichment(db, pid, verdicts.get(p["primary_address"]))
+        enr, meta = best_enrichment(db, pid, verdicts.get(pid))
         ok = meta and meta["status"] == "accepted"
         role = (enr or {}).get("current_role") or {} if ok else {}
         org = role.get("organization") or {}
@@ -212,7 +220,7 @@ def stage(db):
             json.dumps([a for a in addrs if a != primary]), linkedin, role.get("title"), company_domain, company_name,
             loc.get("city"), loc.get("country"), p["class"], p["class_reason"], p["strength"], p["peak"], p["peak_years"],
             (p["first_contact"] or "")[:10], (p["last_contact"] or "")[:10], p["sent"], p["received"], p["meetings"],
-            p["gone_quiet"], p["portfolio_founder"], p["suggested_tier"], tiers.get(p["primary_address"]),
+            p["gone_quiet"], p["portfolio_founder"], p["suggested_tier"], tiers.get(pid),
             meta["status"] if meta else None, meta["score"] if meta else None, json.dumps(changes) if changes else None,
             json.dumps(sources), p["sample"]))
 

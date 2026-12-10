@@ -148,8 +148,8 @@ def harvest(db):
                      json.dumps(dict(s["years"])), json.dumps(sorted(name_rows.values(), key=lambda r: -(r[1] * 3 + r[2]))[:6]),
                      json.dumps(dict(s["accounts"])), s["last"][1] or None,
                      json.dumps(sorted(s["incoming"], reverse=True))))
-    db.execute("CREATE TEMP TABLE IF NOT EXISTS incoming (address TEXT PRIMARY KEY, items TEXT)")
-    db.execute("DELETE FROM incoming")
+    db.execute("DROP TABLE IF EXISTS incoming")
+    db.execute("CREATE TABLE incoming (address TEXT PRIMARY KEY, items TEXT)")  # read by the header scan
     db.executemany("""INSERT INTO addresses (address, domain, is_free, sent_direct, sent_crowd, received,
         two_way_threads, meetings, first_out, last_out, first_in, last_in, first_meeting, last_meeting,
         years, names, accounts, last_message_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -252,6 +252,22 @@ def name_key(name: str) -> str:
     return " ".join(re.findall(r"[a-z]+", s))
 
 
+NAME_NOISE = set("mr mrs ms miss dr prof sir jr sr ii iii iv v phd md mba esq ltjg cpt capt lt col rev".split())
+
+
+def first_last(name):
+    t = [w for w in name_key(name).split() if w not in NAME_NOISE]
+    return f"{t[0]} {t[-1]}" if len(t) >= 2 and len(t[0]) >= 2 and len(t[-1]) >= 2 else ""
+
+
+def name_from_local(address):
+    """first.last@ / first_last@ / first-last@ -> "First Last"; anything else -> ""."""
+    parts = re.split(r"[._-]", address.split("@")[0])
+    if len(parts) == 2 and all(re.fullmatch(r"[a-z]{2,}", x) for x in parts) and not set(parts) & ROLE_LOCAL:
+        return " ".join(x.capitalize() for x in parts)
+    return ""
+
+
 def classify(a, name, class_override):
     if a["address"] in class_override:
         return class_override[a["address"]], "Michael's decision"
@@ -294,55 +310,90 @@ def peak_of(years):
     return best, best_span
 
 
+def own_names(db):
+    """First + last of every display name on mail Michael sent from his own accounts."""
+    me = my_addresses(db)
+    names = collections.Counter()
+    for (frm,) in db.execute("SELECT from_addr FROM mail.messages WHERE labels LIKE '%Sent%' AND is_primary=1"):
+        for nm, a in email.utils.getaddresses([frm or ""]):
+            if normalize(a) in me and looks_personal(clean_name(nm)):
+                names[first_last(clean_name(nm))] += 1
+    return {n for n, c in names.items() if n and c >= 20}
+
+
 def build_people(db):
     for t in ("people", "person_addresses", "merge_proposals", "affiliations"):
         db.execute(f"DELETE FROM {t}")
     class_override = decision_map(db, "class")
+    mine = own_names(db)
     addrs = [dict(r) for r in db.execute("SELECT * FROM addresses")]
     for a in addrs:
         names = json.loads(a["names"])
         a["name"] = names[0][0] if names else ""
         a["class"], a["reason"] = classify(a, a["name"], class_override)
+        if any(first_last(n) in mine for n, *_ in json.loads(a["names"])[:3] if looks_personal(n)):
+            a["class"], a["reason"] = "self", "one of Michael's own addresses"
 
-    groups = collections.defaultdict(list)
-    singles = []
+    # One person, many addresses: union every human-looking address that carries the same full name,
+    # across work, personal and old-job domains. Michael's "different" (merge=false) keeps an address apart;
+    # his "same person" (merge=<address>) joins two that the name rule can't see.
+    merges = decision_map(db, "merge")
+    keep_apart = {a for a, v in merges.items() if v is False}
+    parent = {a["address"]: a["address"] for a in addrs}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(x, y):
+        rx, ry = find(x), find(y)
+        if rx != ry:
+            parent[rx] = ry
+
+    by_name = collections.defaultdict(list)
     for a in addrs:
-        nk = name_key(a["name"])
-        if not a["is_free"] and looks_personal(a["name"]) and len(nk.split()) >= 2:
-            groups[(nk, org_domain(a["domain"]))].append(a)
-        else:
-            singles.append([a])
-    clusters = list(groups.values()) + singles
-    merges = decision_map(db, "merge")  # address -> address it belongs with
-    by_addr = {}
-    for i, c in enumerate(clusters):
-        for a in c:
-            by_addr[a["address"]] = i
+        a["merge_name"] = a["name"] if looks_personal(a["name"]) else name_from_local(a["address"])
+        if a["class"] not in ("human_strong", "human_likely", "unsure") or a["address"] in keep_apart:
+            continue
+        keys = {first_last(n) for n, *_ in json.loads(a["names"])[:4] if looks_personal(n)}
+        if a["merge_name"]:
+            keys.add(first_last(a["merge_name"]))
+        for k in keys - {""}:
+            by_name[k].append(a["address"])
+    for members in by_name.values():
+        for m in members[1:]:
+            union(members[0], m)
     for src, dst in merges.items():
-        if src in by_addr and dst in by_addr and by_addr[src] != by_addr[dst]:
-            i, j = by_addr[src], by_addr[dst]
-            clusters[j].extend(clusters[i])
-            for a in clusters[i]:
-                by_addr[a["address"]] = j
-            clusters[i] = []
-    clusters = [c for c in clusters if c]
+        if isinstance(dst, str) and src in parent and dst in parent:
+            union(src, dst)
+    grouped = collections.defaultdict(list)
+    for a in addrs:
+        grouped[find(a["address"])].append(a)
+    clusters = list(grouped.values())
 
-    # free-mail person with the same name as one work-domain person: propose, don't merge
-    work_by_name = collections.defaultdict(list)
-    for c in clusters:
-        for a in c:
-            if not a["is_free"] and looks_personal(a["name"]):
-                work_by_name[name_key(a["name"])].append(a["address"])
+    # Flag merges that may be two people: two work domains, both busy in the same two or more years.
     proposals = []
     for c in clusters:
-        if len(c) == 1 and c[0]["is_free"] and looks_personal(c[0]["name"]):
-            cands = set(work_by_name.get(name_key(c[0]["name"]), []))
-            if 1 <= len(cands) <= 2 and not merges.get(c[0]["address"]):
-                for w in cands:
-                    proposals.append((c[0]["address"], w, "same full name, personal and work address"))
+        work = collections.defaultdict(set)
+        rep = {}
+        for a in c:
+            if a["is_free"]:
+                continue
+            od = org_domain(a["domain"])
+            rep.setdefault(od, a["address"])
+            for y, v in json.loads(a["years"]).items():
+                if v[0] + v[1] >= 3:
+                    work[od].add(y)
+        doms = list(work)
+        for i, x in enumerate(doms):
+            for y in doms[i + 1:]:
+                if len(work[x] & work[y]) >= 2:
+                    proposals.append((rep[y], rep[x], "merged by name, but both addresses were busy in the same years: maybe two people"))
     db.executemany("INSERT OR IGNORE INTO merge_proposals VALUES (?,?,?)", proposals)
 
-    rank = {"human_strong": 5, "human_likely": 4, "unsure": 3, "role": 2, "automated": 1}
+    rank = {"human_strong": 5, "human_likely": 4, "unsure": 3, "role": 2, "automated": 1, "self": 6}
     people = []
     for c in clusters:
         c.sort(key=lambda a: -(a["sent_direct"] + a["sent_crowd"] + a["received"]))
@@ -358,7 +409,8 @@ def build_people(db):
         cls, reason = best["class"], best["reason"]
         if primary["address"] in class_override:
             cls, reason = class_override[primary["address"]], "Michael's decision"
-        name = next((a["name"] for a in c if looks_personal(a["name"])), primary["name"])
+        name = (next((a["name"] for a in c if looks_personal(a["name"])), "")
+                or next((a["merge_name"] for a in c if a["merge_name"]), primary["name"]))
         first, _, last = name.partition(" ") if looks_personal(name) else ("", "", "")
         dates = [d for a in c for d in (a["first_out"], a["first_in"], a["first_meeting"]) if d]
         lasts = [d for a in c for d in (a["last_out"], a["last_in"], a["last_meeting"]) if d]
@@ -372,7 +424,7 @@ def build_people(db):
                        "meetings": t["meetings"], "two_way_threads": t["two_way_threads"],
                        "years": json.dumps(dict(sorted(years.items()))),
                        "last_message_id": max(c, key=lambda a: a["last_out"] or a["last_in"] or "")["last_message_id"],
-                       "_addrs": [(a["address"], "primary" if a is primary else "same name, same domain") for a in c]})
+                       "_addrs": [(a["address"], "primary" if a is primary else ("Michael" if merges.get(a["address"]) else "same full name")) for a in c]})
 
     humans = sorted(p["strength"] for p in people if p["class"].startswith("human"))
     peaks = sorted(p["peak"] for p in people if p["class"].startswith("human"))

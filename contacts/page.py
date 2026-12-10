@@ -22,6 +22,12 @@ def build(db, run_counts):
         affs.setdefault(r[0], []).append(list(r[1:]))
     years = {r[0]: json.loads(r[1]) for r in db.execute("SELECT person_id, years FROM people")}
     meta = {r[0]: (r[1], r[2]) for r in db.execute("SELECT person_id, primary_address, last_message_id FROM people")}
+    # the page keys each person by the address their saved choices are on, so choices survive merges
+    decided = {}
+    for subj, pid in db.execute("""SELECT d.subject, pa.person_id FROM decisions d JOIN person_addresses pa ON pa.address=d.subject
+                                   WHERE d.kind IN ('class','hide','reconnect','tier','enrichment') ORDER BY d.decided_at"""):
+        decided[pid] = subj
+    meta = {pid: (decided.get(pid, pa), lm) for pid, (pa, lm) in meta.items()}
     people = []
     for r in db.execute("SELECT * FROM stage_twenty_people ORDER BY strength DESC"):
         d = dict(r)

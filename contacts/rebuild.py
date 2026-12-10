@@ -29,6 +29,7 @@ def main():
     ap.add_argument("--credits", default="all", help="context.dev credit cap, or 'all'")
     ap.add_argument("--stage", choices=STAGES, help="run one stage only")
     ap.add_argument("--skip-headers", action="store_true", help="skip the .eml header scan")
+    ap.add_argument("--no-enrich", action="store_true", help="skip new lookups (cached results still apply)")
     ap.add_argument("--concurrency", type=int, default=10)
     a = ap.parse_args()
     stages = [a.stage] if a.stage else STAGES
@@ -47,13 +48,15 @@ def main():
             report[s] = local.scan_headers(db)
         elif s == "people":
             report[s] = local.build_people(db)
+            report["relink"] = enrich.relink(db)
         elif s == "orgs":
             report[s] = local.build_orgs(db)
             report["sample"] = local.select_sample(db, a.limit) if a.limit else {}
         elif s == "enrich":
-            key = doppler_env("kay-os")["CONTEXT_DEV_API_KEY"]
+            key = None if a.no_enrich else doppler_env("kay-os")["CONTEXT_DEV_API_KEY"]
             cap = None if a.credits == "all" else int(a.credits)
-            report[s] = enrich.run(db, key, cap, sample_only=bool(a.limit), concurrency=a.concurrency)
+            if not a.no_enrich:
+                report[s] = enrich.run(db, key, cap, sample_only=bool(a.limit), concurrency=a.concurrency)
             report["enrich_apply"] = enrich.apply(db)
         elif s == "twenty":
             env = doppler_env("lossless-twenty")

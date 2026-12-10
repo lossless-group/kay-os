@@ -7,7 +7,7 @@ git checkout. contacts.sqlite opens the mail index read-only as `mail`.
 Tables marked PRECIOUS are never dropped by a rebuild: enrichments (paid for),
 decisions (Michael's time), links (ids in outside places).
 """
-import json, os, re, sqlite3, subprocess, time
+import json, os, re, sqlite3, subprocess, time, unicodedata
 from pathlib import Path
 
 MAIL_DIR = Path(os.environ.get("KAYOS_MAIL_DIR", Path.home() / ".local/share/kay-os/mail"))
@@ -182,6 +182,10 @@ TITLE_CASE_SMALL = {"de", "van", "von", "der", "da", "di", "la", "le", "del"}
 def clean_name(raw: str, address: str = "") -> str:
     s = re.sub(r"\s+", " ", (raw or "").replace('"', "").replace("'", "'")).strip()
     s = re.sub(r"\s*\((via|from)[^)]*\)\s*$", "", s, flags=re.I)
+    s = re.sub(r"\s*\(\s*\+?[\d\s().-]{7,}\)\s*$", "", s)  # "Name (+14155550100)" from synced texts
+    s = re.sub(r"\s*[\(\[][^)\]]*[\)\]]", " ", s)              # "Name (1517)", "Julia (Private) Gillard"
+    s = "".join(ch for ch in s if not unicodedata.category(ch).startswith(("S", "C")))  # emoji, symbols
+    s = re.sub(r"\s+", " ", s).strip(" -|·•")
     s = re.sub(r"\s+via\s+.*$", "", s, flags=re.I)
     if "@" in s:
         return ""
@@ -207,4 +211,4 @@ def looks_personal(name: str) -> bool:
         return False
     if any(t.lower().strip(".") in NON_PERSON_WORDS for t in tokens):
         return False
-    return all(re.fullmatch(r"[^\W\d_][^\W\d_.'’]*\.?", t) for t in tokens)
+    return all(re.fullmatch(r"[^\W\d_][^\W\d_'’]*(?:['’][^\W\d_]+)*\.?", t) for t in tokens)

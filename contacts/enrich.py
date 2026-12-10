@@ -149,6 +149,28 @@ def run(db, key, credits_cap, sample_only, concurrency=10):
     return counts
 
 
+def relink(db):
+    """Point every cached lookup at the person who now owns its address or name, after merges change ids."""
+    moved = 0
+    for key, pid in db.execute("SELECT lookup_key, person_id FROM enrichments").fetchall():
+        new = None
+        if key.startswith("email:"):
+            r = db.execute("SELECT person_id FROM person_addresses WHERE address=?", (key[6:],)).fetchone()
+            new = r and r[0]
+        elif key.startswith("name:"):
+            full, _, dom = key[5:].partition("|")
+            first, _, last = full.partition(" ")
+            r = db.execute("""SELECT p.person_id FROM people p JOIN person_addresses pa ON pa.person_id=p.person_id
+                WHERE lower(p.first)=? AND lower(p.last)=? ORDER BY (pa.address LIKE ?) DESC LIMIT 1""",
+                           (first, last, f"%@%{dom}")).fetchone()
+            new = r and r[0]
+        if new and new != pid:
+            db.execute("UPDATE enrichments SET person_id=? WHERE lookup_key=?", (new, key))
+            moved += 1
+    db.commit()
+    return {"enrichments_relinked": moved}
+
+
 def apply(db):
     """Fold accepted enrichments into affiliations (context.dev work history wins for dates and titles)."""
     db.execute("DELETE FROM affiliations WHERE source LIKE 'context.dev%'")

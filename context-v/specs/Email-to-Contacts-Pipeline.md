@@ -280,16 +280,27 @@ limited to one label.
 
 #### Stage 4: One person, one row, many companies
 
-Merging addresses into people, on strong evidence only:
+Merging addresses into people. *Revised 2026-12-09 after review: the
+first rule (same name and same domain only) left most people on two or more
+rows.*
 
-- **Auto-merge:** same normalized display name (two or more tokens) and the
-  same non-free-mail domain; or both addresses already on one Twenty person;
-  or context.dev returned both for the same match.
-- **Propose, don't merge:** same full name across different domains (a person
-  who changed jobs, or two people with one name); a free-mail and a work
-  address with the same name that appear in the same threads. These are
-  staged as "same person?" pairs with their evidence.
-- **Never merge** on first name alone, or across two names.
+- **Merge on first and last name** across every address that looks like a
+  person (work, personal, old jobs, texts synced into Gmail), ignoring middle
+  names, initials, titles and suffixes, and using every display name an
+  address has carried. Display names are cleaned first: "(1517)",
+  "(+14155550100)", "(Private)" and emoji are dropped; "Last, First" is
+  turned around; addresses with no name use `first.last@` when it's there.
+- **Flag, don't block:** a merged person whose two work domains were both
+  busy in the same two or more years may be two people. They stay merged and
+  go to Review, where "Different" keeps that address apart from then on. In
+  the test, 37 of about 1,200 merged names were flagged.
+- **Michael's own addresses** (any address carrying a name he sends mail
+  under) are classed `self` and left out.
+- Role and automated addresses are never merged into a person, even when
+  they carry a person's name.
+- Michael's "same person" and "different" choices apply on every rebuild.
+  Choices on a person are resolved through any of their addresses, so they
+  survive later merges.
 
 **Affiliations.** Each merged person gets one affiliation per company domain
 they wrote from, with start and end taken from the first and last mail on
