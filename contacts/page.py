@@ -72,7 +72,9 @@ def build(db, run_counts):
                            "linkedin": next((u for u in m.get("social_urls", []) if "linkedin.com/in/" in u), None)})
     data = {"generated": now(), "counts": run_counts, "people": people, "portfolio": portfolio,
             "pairs": pairs, "enrReview": enr_review}
-    (pdir / "data.js").write_text("window.KAYOS = " + json.dumps(data, separators=(",", ":")) + ";\n")
+    blob = json.dumps(data, separators=(",", ":"))
+    (pdir / "data.js").write_text("window.KAYOS = " + blob + ";\n")
+    (pdir / "data.json").write_text(blob)  # read by the dashboard (kay-os/dashboard)
     (pdir / "index.html").write_text(HTML)
     return {"page": str(pdir / "index.html"), "people_on_page": len(people), "portfolio_on_page": len(portfolio)}
 

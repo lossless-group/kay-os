@@ -238,9 +238,10 @@ python3 contacts/rebuild.py --stage page                 # one stage again
 ```
 
 Everything lands in `~/.local/share/kay-os/contacts/`: `contacts.sqlite`,
-`staging/*.csv` with a README of counts, and `page/index.html`, the review page
-(open it in a browser). Choices on the page are saved with **Export decisions**
-to Downloads, and the next run reads them. Secrets come from Doppler
+`staging/*.csv` with a README of counts, and the review data. The review page is
+the local dashboard in `dashboard/` (Astro): `cd dashboard && pnpm astro dev
+--background`, then open http://localhost:4321. Every choice there is saved
+straight into `contacts.sqlite`, and the next run applies it. Secrets come from Doppler
 (`kay-os` for context.dev, `lossless-twenty` for Twenty, read-only calls), and
 run reports in `runs/` hold counts only.
 
