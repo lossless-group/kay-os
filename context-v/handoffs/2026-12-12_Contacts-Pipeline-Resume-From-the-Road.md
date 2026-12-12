@@ -79,8 +79,7 @@ working copy at a time.
 
 ## Also open: mailboxes that don't sync
 
-The cloud Worker brings new mail in four times a day for gmail, humain.vc and
-mandatory.ventures. learnstart.vc has no mail in the cloud index, and
-hypernova.capital, avalanche.vc, lossless.group and edviroenergy.com were
+The cloud Worker brings new mail in four times a day for gmail, humain.vc,
+mandatory.ventures and (since 2026-12-12) learnstart.vc. hypernova.capital, avalanche.vc, lossless.group and edviroenergy.com were
 never set up (no app passwords). Fix: [[Plan-C7-OAuth-Sign-In-for-Every-Mailbox]].
 Until then, a contacts rebuild misses those mailboxes.

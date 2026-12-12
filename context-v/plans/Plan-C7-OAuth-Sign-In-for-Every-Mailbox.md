@@ -34,7 +34,7 @@ so one sign-in method covers them all.
 | mpstaton@gmail.com | 228k messages | syncing (mail from today) |
 | michael@humain.vc | 713 | syncing |
 | michael@mandatory.ventures | 714 | syncing (Dec 11) |
-| michael@learnstart.vc | 210k, to 2026-11-22 | **nothing in the cloud index**: not in the Worker's account list, or its login fails. Check first. |
+| michael@learnstart.vc | 210k, to 2026-11-22 | **fixed 2026-12-12**: its app password worked but had never been put in Doppler or `ACCOUNTS`. Added both, pushed with `cf.sh accounts`, seed uploaded first, missing raw mail pushed to R2 |
 | michael@hypernova.capital | — | not set up: no app password |
 | michael@avalanche.vc | — | not set up: no app password |
 | michael@lossless.group | — | not set up: no app password |
@@ -54,10 +54,10 @@ signed-in Claude session and has no key a scheduled job can use.
 
 ## Steps
 
-1. **learnstart first.** Check the Worker's `ACCOUNTS` list (Doppler
-   `kay-os/prd`, never printed) for michael@learnstart.vc, and the Worker's
-   logs for an `AuthFailed`. Fix with its existing app password if that's all
-   it is.
+1. ~~**learnstart first.**~~ Done 2026-12-12: not an auth problem. The
+   laptop's app password was never copied to Doppler. Now
+   `KAYOS_MAIL_LEARNSTART_APP_PASSWORD` + an `ACCOUNTS` entry; names declared
+   in `secretspec.toml`.
 2. **Google Cloud console** (Michael): on the kay-os project, add the
    `https://mail.google.com/` scope (Gmail's IMAP needs this one; `gmail.readonly` only works for the Gmail API) to the consent
    screen, and set publishing status to **In production**. In Testing,
