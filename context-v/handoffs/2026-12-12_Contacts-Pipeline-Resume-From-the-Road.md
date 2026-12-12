@@ -76,3 +76,11 @@ working copy at a time.
    push his SQL selection.
 4. Open questions in the spec: investment vehicles, Decile completeness, phone
    access, Google Contacts.
+
+## Also open: mailboxes that don't sync
+
+The cloud Worker brings new mail in four times a day for gmail, humain.vc and
+mandatory.ventures. learnstart.vc has no mail in the cloud index, and
+hypernova.capital, avalanche.vc, lossless.group and edviroenergy.com were
+never set up (no app passwords). Fix: [[Plan-C7-OAuth-Sign-In-for-Every-Mailbox]].
+Until then, a contacts rebuild misses those mailboxes.

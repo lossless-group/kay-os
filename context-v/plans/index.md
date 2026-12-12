@@ -13,3 +13,4 @@ means, and what to hand back.
 * [Plan C3 — The Worker Backfills the Index From R2](Plan-C3-Backfill-Index-From-R2.md) - Mail already in R2 gets indexed by the Worker itself, a batch at a time, with no laptop involved.
 * [Plan C4 — A Remote MCP Connector for the Claude App](Plan-C4-Remote-MCP-Connector.md) - Let Claude on the phone search the archive and open attachments, through a login only Michael can pass.
 * [Plan C6 — Calendar Tools in the Connector](Plan-C6-Calendar-Tools-in-the-Connector.md) - Ask Claude on the phone who you last met, what is on Thursday, or every meeting with a fund, from the same connector that serves the mail; and when you ask, put the meeting on the calendar.
+* [Plan C7 — OAuth Sign-In for Every Mailbox](Plan-C7-OAuth-Sign-In-for-Every-Mailbox.md) - Four of eight addresses never synced because Google wouldn't issue app passwords; let the Worker sign in with an OAuth token instead.
