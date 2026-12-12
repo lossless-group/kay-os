@@ -9,6 +9,8 @@
 #   mail/r2.sh push-calendar          upload calendar exports (Takeout .ics), by account
 #   mail/r2.sh pull     download the search index (enough to search and read mail)
 #   mail/r2.sh pull --raw   also download every original .eml
+#   mail/r2.sh push-contacts   upload the contacts pipeline (db, staging, page, runs)
+#   mail/r2.sh pull-contacts   download it on another machine (--force to replace)
 #
 # Needs: rclone, and either kay-os/.env or the 1Password CLI (`op`, signed in).
 # Keys: described under "Secrets" in the README.
@@ -28,6 +30,7 @@ item="${KAYOS_OP_ITEM:-kzjkc4imuewgr7gdorgohh4w7u}"   # "Cloudlfare kay-os-mail"
 bucket_name="${KAYOS_R2_BUCKET:-kay-os-mail}"
 data="${KAYMAIL_DATA:-$HOME/.local/share/kay-os/mail}"
 calendar="${KAYOS_CALENDAR_DATA:-$HOME/.local/share/kay-os/calendar}"
+contacts="${KAYOS_CONTACTS_DATA:-$HOME/.local/share/kay-os/contacts}"
 config="${KAYMAIL_CONFIG:-$HOME/.config/kay-os/mail/accounts.toml}"
 
 die() { echo "r2.sh: $*" >&2; exit 1; }
@@ -102,6 +105,37 @@ case "$cmd" in
     echo "Pushed calendar exports $(date -Is)"
     ;;
 
+  push-contacts)
+    # The contacts pipeline changes as it runs, so this is a mirror, not add-only:
+    # contacts/latest/ is replaced each push, and the database is also kept as a
+    # dated copy so a bad push never loses paid lookups or saved decisions.
+    [ -f "$contacts/contacts.sqlite" ] || die "no contacts database at $contacts"
+    snap="$(mktemp -d)"
+    trap 'rm -rf "$snap"' EXIT
+    python3 -c 'import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close()' \
+      "$contacts/contacts.sqlite" "$snap/contacts.sqlite"
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    r2 copyto "$snap/contacts.sqlite" "kayr2:$b/contacts/latest/contacts.sqlite" "${progress[@]}"
+    r2 copyto "$snap/contacts.sqlite" "kayr2:$b/contacts/snapshots/$stamp/contacts.sqlite" "${progress[@]}"
+    for d in staging page runs; do
+      if [ -d "$contacts/$d" ]; then r2 sync "$contacts/$d" "kayr2:$b/contacts/latest/$d" "${progress[@]}"; fi
+    done
+    echo "Pushed contacts $(date -Is) (snapshot $stamp)"
+    ;;
+
+  pull-contacts)
+    # Refuse to replace a local database unless asked: it may hold newer
+    # decisions or lookups than the bucket.
+    if [ -f "$contacts/contacts.sqlite" ] && [ "${2:-}" != "--force" ]; then
+      die "$contacts/contacts.sqlite exists; push it first, or pass --force to replace it"
+    fi
+    mkdir -p "$contacts" && chmod 700 "$contacts"
+    rm -f "$contacts/contacts.sqlite-wal" "$contacts/contacts.sqlite-shm"
+    r2 copy "kayr2:$b/contacts/latest" "$contacts" "${progress[@]}"
+    chmod -R go-rwx "$contacts"
+    echo "Pulled contacts to $contacts. Review: cd dashboard && pnpm install && pnpm dev"
+    ;;
+
   pull)
     # A machine that syncs mail owns its index; pulling would overwrite it.
     [ -e "$config" ] && die "this machine syncs mail ($config exists); pull is for machines that only read"
@@ -115,7 +149,7 @@ case "$cmd" in
     ;;
 
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

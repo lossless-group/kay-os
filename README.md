@@ -255,6 +255,8 @@ mail/r2.sh check        # keys work? what's in the bucket?
 mail/r2.sh push         # on the syncing machine: new raw mail + a fresh index
 mail/r2.sh pull         # anywhere else: the index, enough to search and read
 mail/r2.sh pull --raw   # also every original .eml
+mail/r2.sh push-contacts  # the contacts pipeline: database, staging, page, run reports
+mail/r2.sh pull-contacts  # on another machine, to resume contacts review or a run
 ```
 
 The search index holds every message's text, so a machine with only the index
